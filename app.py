@@ -18,13 +18,11 @@ redis_client = redis.Redis(
 redis_app_cache_hit = Counter(
     "redis_app_cache_hit",
     "Number of cache hits when getting items from Redis",
-    ["key"],
 )
 # Cache miss counter
 redis_app_cache_miss = Counter(
     "redis_app_cache_miss",
     "Number of cache misses when getting items from Redis",
-    ["key"],
 )
 request_count = Counter(
     "http_requests_total",
@@ -88,13 +86,15 @@ def hello():
 @instrument_endpoint
 def add_item():
     try:
-        data = request.get_json()
-        if not data or "key" not in data or "value" not in data:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or "key" not in data or "value" not in data:
             return jsonify({"error": "Missing key or value"}), 400
 
         key = data["key"]
         value = data["value"]
 
+        if not isinstance(key, str) or not key or not isinstance(value, (str, int, float)) or isinstance(value, bool):
+            return jsonify({"error": "Invalid key or value"}), 400
         redis_client.set(key, value)
 
         return (
@@ -115,12 +115,12 @@ def get_item(key):
         value = redis_client.get(key)
         if value is None:
             # Increment the cache miss counter
-            redis_app_cache_miss.labels(key=key).inc()
+            redis_app_cache_miss.inc()
             
             return jsonify({"error": "Key not found"}), 404
 
         # Increment cache hit counter
-        redis_app_cache_hit.labels(key=key).inc()
+        redis_app_cache_hit.inc()
         return jsonify({"key": key, "value": value})
 
     except redis.ConnectionError:
@@ -158,5 +158,5 @@ if __name__ == "__main__":
     app.run(
         host=os.getenv("FLASK_BIND_HOST", "0.0.0.0"),
         port=int(os.getenv("FLASK_PORT", 5000)),
-        debug=True,
+        debug=False,
     )
